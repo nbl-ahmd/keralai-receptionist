@@ -34,11 +34,14 @@ test('microphone audio flows when the browser creates audio contexts suspended',
   window.AudioContext=class extends Native{constructor(options?:AudioContextOptions){super(options);void this.suspend();}};
  });
  await page.route('**/api/voice/token',route=>route.fulfill({json:{token:'fixture-token',wsUrl:'ws://localhost:3210/ws/browser'}}));
- let audioFrames=0;
+ let audioFrames=0,report:any=null;
  await page.routeWebSocket('**/ws/browser?*',ws=>{
-  ws.onMessage(raw=>{const frame=JSON.parse(String(raw));if(frame.type==='start')ws.send(JSON.stringify({type:'connected'}));if(frame.type==='audio')audioFrames++;});
+  ws.onMessage(raw=>{const frame=JSON.parse(String(raw));if(frame.type==='start')ws.send(JSON.stringify({type:'connected'}));if(frame.type==='audio')audioFrames++;if(frame.type==='stop')report=frame.audio;});
  });
  await page.goto('/dashboard/onboarding');await page.getByRole('button',{name:'Test assistant',exact:true}).click();
  await expect(page.getByRole('button',{name:'End session',exact:true})).toBeVisible();
  await expect.poll(()=>audioFrames).toBeGreaterThan(0);
+ await page.getByRole('button',{name:'Close live session'}).click();
+ await expect.poll(()=>report?.input).toBe('running');
+ expect(report.captured).toBeGreaterThan(0);
 });

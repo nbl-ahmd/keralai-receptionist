@@ -46,6 +46,8 @@ export interface LiveSessionState {
   lastInterruptedAt: number | null;
   volume: number;
   error: string | null;
+  /** Set when a connected session has no working audio. */
+  audioNotice: string | null;
   transcript: TranscriptTurn[];
   analyserRef: React.MutableRefObject<AnalyserNode | null>;
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -129,6 +131,9 @@ export function useLiveSession({
   const speakingCountRef = useRef(0);
 
   const socketRef = useRef<WebSocket | null>(null);
+  // Counts only, reported with the stop frame to diagnose silent sessions.
+  const audioStatsRef = useRef({ captured: 0, peak: 0, received: 0, played: 0 });
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const inputContextRef = useRef<AudioContext | null>(null);
   const outputContextRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -226,7 +231,16 @@ export function useLiveSession({
     setIsConnecting(false);
     const socket = socketRef.current;
     socketRef.current = null;
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "stop" }));
+    if (socket?.readyState === WebSocket.OPEN) {
+      const audio = {
+        ...audioStatsRef.current,
+        input: inputContextRef.current?.state,
+        output: outputContextRef.current?.state,
+        micMuted: Boolean(streamRef.current?.getAudioTracks().some((track) => track.muted)),
+      };
+      socket.send(JSON.stringify({ type: "stop", audio }));
+    }
+    setAudioNotice(null);
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Client ended session");
     processorRef.current?.disconnect();
     sourceRef.current?.disconnect();
@@ -258,6 +272,8 @@ export function useLiveSession({
     transcriptRef.current = [];
     setTranscript([]);
     connectedRef.current = false;
+    audioStatsRef.current = { captured: 0, peak: 0, received: 0, played: 0 };
+    setAudioNotice(null);
 
     try {
       // Create and resume the audio contexts before the first await. Mobile
@@ -341,6 +357,7 @@ export function useLiveSession({
         }
         if (frame.type === "audio" && frame.data && outputContextRef.current) {
           const context = outputContextRef.current;
+          audioStatsRef.current.received += 1;
           nextStartTimeRef.current = Math.max(nextStartTimeRef.current, context.currentTime);
           const audioBuffer = await decodeAudioData(
             decodeAudio(frame.data),
@@ -357,6 +374,7 @@ export function useLiveSession({
           setIsSpeaking(true);
           source.addEventListener("ended", () => {
             sourcesRef.current.delete(source);
+            audioStatsRef.current.played += 1;
             speakingCountRef.current = Math.max(0, speakingCountRef.current - 1);
             if (speakingCountRef.current === 0) setIsSpeaking(false);
           });
@@ -417,6 +435,10 @@ export function useLiveSession({
       sourceRef.current = source;
       processorRef.current = processor;
       processor.onaudioprocess = (event) => {
+        const stats = audioStatsRef.current;
+        if (stats.captured === 0) setAudioNotice(null);
+        stats.captured += 1;
+        for (const sample of event.inputBuffer.getChannelData(0)) stats.peak = Math.max(stats.peak, Math.abs(sample));
         if (!connectedRef.current || mutedRef.current || socket.readyState !== WebSocket.OPEN) return;
         const blob = createPcmBlob(event.inputBuffer.getChannelData(0));
         socket.send(JSON.stringify({ type: "audio", data: blob.data, mimeType: blob.mimeType }));
@@ -430,6 +452,27 @@ export function useLiveSession({
       await disconnect();
     }
   }, [clearConnectTimeout, disconnect, drawVisualizer, pushTranscript, stopPlayback]);
+
+  // Say so when a connected session has no working audio, and let a tap retry.
+  useEffect(() => {
+    if (!isConnected) return;
+    const resume = () => {
+      for (const context of [inputContextRef.current, outputContextRef.current]) {
+        if (context && context.state !== "running" && context.state !== "closed") void context.resume().catch(() => undefined);
+      }
+    };
+    document.addEventListener("pointerdown", resume, true);
+    const timer = window.setTimeout(() => {
+      const input = inputContextRef.current?.state, output = outputContextRef.current?.state;
+      if (audioStatsRef.current.captured === 0 || output !== "running") {
+        setAudioNotice(`Audio isn't running (microphone: ${input}, speaker: ${output}). Tap anywhere to retry.`);
+      }
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerdown", resume, true);
+    };
+  }, [isConnected]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((previous) => {
@@ -447,6 +490,7 @@ export function useLiveSession({
     lastInterruptedAt,
     volume,
     error,
+    audioNotice,
     transcript,
     analyserRef,
     canvasRef,

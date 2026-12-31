@@ -89,6 +89,7 @@ import {
   getTenantLiveModel,
   importLegacyGeminiKeyIfNeeded,
 } from './gemini.mjs';
+import { clientAudioStats } from './browser-audio-stats.mjs';
 import { extractExotelToken, verifyBridgeToken, verifyExotelToken } from './bridge-token.mjs';
 import { auditTenantGeminiKeys, getSecretsKeyFingerprint } from './secrets.mjs';
 import { BrowserSession } from './browser-session.mjs';
@@ -1586,7 +1587,9 @@ async function main() {
     const acceptFrames=installBrowserFrames(ws,async (current,frame)=>{
       if(frame.type==='start') { if(current.geminiSession)throw new Error('Session already started');await current.open(frame); }
       else if(frame.type==='audio')current.sendAudio(frame.data,frame.mimeType);
-      else if(frame.type==='stop') {await current.close();ws.close(1000,'Session complete');}
+      else if(frame.type==='stop') {
+        if(frame.audio)console.info(JSON.stringify({event:'browser.audio',sessionId:authorization.id,...clientAudioStats(frame.audio)}));
+        await current.close();ws.close(1000,'Session complete');}
     },async error=>{
       console.error('[bridge][browser] frame failed:',safeError(error));
       session?.send({type:'error',message:'Unable to start the voice session.'});

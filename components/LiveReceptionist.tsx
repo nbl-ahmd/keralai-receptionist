@@ -153,6 +153,7 @@ const LiveReceptionist: React.FC<LiveReceptionistProps> = ({
     lastInterruptedAt,
     volume,
     error,
+    audioNotice,
     canvasRef,
     connect,
     disconnect,
@@ -334,6 +335,12 @@ const LiveReceptionist: React.FC<LiveReceptionistProps> = ({
               Microphone access is blocked. Enable it in your browser settings, then reconnect.
             </Notice>
           )}
+        </div>
+      )}
+
+      {audioNotice && (
+        <div className="border-t border-border px-4 py-3 sm:px-6">
+          <Notice tone="warning">{audioNotice}</Notice>
         </div>
       )}
 

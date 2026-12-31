@@ -46,6 +46,8 @@ export interface LiveSessionState {
   lastInterruptedAt: number | null;
   volume: number;
   error: string | null;
+  /** Set when a connected session has no working audio. */
+  audioNotice: string | null;
   transcript: TranscriptTurn[];
   analyserRef: React.MutableRefObject<AnalyserNode | null>;
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;

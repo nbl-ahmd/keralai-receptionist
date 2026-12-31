@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     if (!await getTenantGeminiApiKey(context.tenantId))
       throw new HttpError(503, 'AI is not configured yet. Check Advanced settings or contact your test organiser.');
     const {token,expiresAt}=await transaction(async c=>{
-      const reservation=await admitVoiceSession(c,{tenantId:context.tenantId,userId:context.userId,kind:'browser'});
+      const reservation=await admitVoiceSession(c,{tenantId:context.tenantId,userId:context.userId,kind:'browser',replaceUnclaimed:true});
       return createBrowserBridgeToken(context,90,reservation.id);
     });
     const base = bridgeWsBase();

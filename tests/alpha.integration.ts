@@ -81,7 +81,10 @@ test('alpha DB: atomic invitation/signup/plan/promo and canonical credentials',a
  await finishVoiceSession(tid,reserved.id,transaction);await finishVoiceSession(tid,reserved.id,transaction);
  await query("update tenant_subscriptions set voice_enabled=true where tenant_id=$1",[tid]);
  const browserRequest=()=>new Request(process.env.BETTER_AUTH_URL+'/api/voice/token',{method:'POST',headers:{cookie,Origin:process.env.BETTER_AUTH_URL!}});
- const browserResponse=await voiceToken(browserRequest());assert.equal(browserResponse.status,200);
+ const abandoned=await voiceToken(browserRequest());assert.equal(abandoned.status,200);
+ const abandonedToken=verifyBridgeToken((await abandoned.json()).token,'browser');assert.equal(abandonedToken.ok,true);
+ const browserResponse=await voiceToken(browserRequest());assert.equal(browserResponse.status,200,'retry replaces an unclaimed reservation');
+ assert.equal(await claimVoiceSession((abandonedToken as any).payload,transaction),null,'superseded token denied');
  const browserBody=await browserResponse.json();assert.ok(!JSON.stringify(browserBody).includes('fixture-alpha-platform'));
  const verified=verifyBridgeToken(browserBody.token,'browser');assert.equal(verified.ok,true);
  assert.ok(await claimVoiceSession(verified.payload,transaction));assert.equal(await claimVoiceSession(verified.payload,transaction),null);

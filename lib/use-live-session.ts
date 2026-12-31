@@ -94,12 +94,13 @@ function withBridgeToken(serverWsUrl: string | null, token: string): string {
 /** Requests a short-lived browser bridge token for the authenticated tenant. */
 async function fetchBridgeToken(): Promise<{ token: string; wsUrl: string | null }> {
   const response = await fetch("/api/voice/token", { method: "POST" });
-  if (!response.ok) {
-    throw new Error("Could not authorise the voice session. Please sign in again.");
+  if (response.status === 401) {
+    throw new Error("Please sign in to start a voice session.");
   }
-  const data = (await response.json()) as { token?: string; wsUrl?: string | null };
-  if (!data.token) {
-    throw new Error("Could not authorise the voice session. Please sign in again.");
+  const data = (await response.json().catch(() => ({}))) as { token?: string; wsUrl?: string | null; error?: string };
+  if (!response.ok || !data.token) {
+    // The route's error text is written for users (plan, allowance, AI setup, rate limit).
+    throw new Error(data.error || "Could not start the voice session. Please try again.");
   }
   return { token: data.token, wsUrl: data.wsUrl ?? null };
 }

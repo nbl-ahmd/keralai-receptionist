@@ -212,6 +212,15 @@ export function handleApiError(error: unknown, fallback = "Request failed"): Nex
   if (error instanceof HttpError || error instanceof AlphaAccessError) {
     return NextResponse.json({ error: error.message }, { status: error.status, headers: { "Cache-Control": "private, no-store" } });
   }
-  console.error("[api] Request failed", { operation: fallback });
+  // Matched by name so this module does not depend on the secrets store.
+  if (error instanceof Error && error.name === "SecretDecryptionError") {
+    console.error("[api] Request failed", { operation: fallback, error: error.name });
+    return NextResponse.json({ error: "Your saved AI key can't be read. Save it again in Advanced settings or contact your organiser." },
+      { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
+  // Class name and driver code only: messages can carry connection or provider detail.
+  const code = (error as { code?: unknown } | null)?.code;
+  console.error("[api] Request failed", { operation: fallback, error: error instanceof Error ? error.name : "unknown",
+    ...(typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? { code } : {}) });
   return NextResponse.json({ error: fallback }, { status: 500, headers: { 'Cache-Control': 'private, no-store' } });
 }

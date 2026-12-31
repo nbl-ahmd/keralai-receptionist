@@ -260,11 +260,9 @@ export function useLiveSession({
     connectedRef.current = false;
 
     try {
-      // Authorise against the dashboard first (session cookie), so we never
-      // prompt for the mic before we know the tenant is allowed to talk.
-      const bridgeAuth = await fetchBridgeToken();
-      if (attempt !== connectionAttemptRef.current) return;
-
+      // Create and resume the audio contexts before the first await. Mobile
+      // browsers can leave a context created later suspended: no mic capture and
+      // no playback, while the session still looks connected.
       const inputContext = new (window.AudioContext || window.webkitAudioContext)({
         sampleRate: INPUT_SAMPLE_RATE,
       });
@@ -273,12 +271,27 @@ export function useLiveSession({
       });
       inputContextRef.current = inputContext;
       outputContextRef.current = outputContext;
+      // Not awaited: without a user gesture resume() stays pending.
+      const resumeAudio = () => {
+        for (const context of [inputContext, outputContext]) {
+          if (context.state === "suspended") void context.resume().catch(() => undefined);
+        }
+      };
+      resumeAudio();
+
+      // Authorise against the dashboard first (session cookie), so we never
+      // prompt for the mic before we know the tenant is allowed to talk.
+      const bridgeAuth = await fetchBridgeToken();
+      if (attempt !== connectionAttemptRef.current) return;
+
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (attempt !== connectionAttemptRef.current) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
       streamRef.current = stream;
+      // The permission prompt can suspend audio again on some phones.
+      resumeAudio();
 
       const analyser = outputContext.createAnalyser();
       analyser.fftSize = 256;

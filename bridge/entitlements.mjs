@@ -60,7 +60,7 @@ async function expireBrowserReservations(c,tenantId) {
  and state<>'closed' and ((state='authorized' and token_expires_at<=now()) or expires_at<=now())`,[tenantId]);
 }
 export async function admitVoiceSession(c,input) {
- const {tenantId,kind,userId=null,providerCallId=null,phoneNumberId=null,rateMinor=0}=input;
+ const {tenantId,kind,userId=null,providerCallId=null,phoneNumberId=null,rateMinor=0,replaceUnclaimed=false}=input;
  const reject=(status,message)=>{emitAlpha(kind==='phone'?'phone.call.denied':'gemini.session.denied',tenantId,message);return new AlphaAccessError(status,message);};
  if(!['browser','phone','legacy'].includes(kind))throw reject(400,'Unknown voice channel.');
  const control=(await c.query('select * from platform_usage_controls where id=1 for update')).rows[0];
@@ -70,6 +70,10 @@ export async function admitVoiceSession(c,input) {
  if(!decision.allowed){emitAlpha('tenant.quota.denied',tenantId,decision.reason);throw reject(403,decision.reason);}
  if(userId && !(await c.query('select 1 from tenant_memberships where tenant_id=$1 and user_id=$2',[tenantId,userId])).rows.length)throw reject(403,'Workspace access revoked.');
  await expireBrowserReservations(c,null);
+ // A retry replaces this user's never-connected browser token, which cost nothing
+ // and would otherwise hold the concurrency slot until it expires.
+ if(replaceUnclaimed && kind==='browser' && userId)await c.query(`update alpha_voice_sessions set state='closed',settlement='settled',
+ used_seconds=0,ai_estimated_minor=0,ended_at=now(),end_reason='superseded' where tenant_id=$1 and user_id=$2 and kind='browser' and state='authorized'`,[tenantId,userId]);
  const active=(await c.query(`select count(*)::int as count from alpha_voice_sessions where tenant_id=$1
  and kind=$2 and state<>'closed' and expires_at>now()`,[tenantId,kind])).rows[0].count;
  const max=kind==='phone'?row.limits.phone_concurrency:row.limits.browser_concurrency;
